@@ -22,7 +22,7 @@ Les paquets sont publiés dans les releases du dépôt, et fabriqués par la CI 
 ## Compiler
 Avec Rust. `cargo build --profile studio-dev` pour itérer plus vite.
 
-**Windows** (outils C++ de Visual Studio requis) : FFmpeg (`ffmpeg-min/ffmpeg.exe`) et libmpv (`vendor/libmpv/libmpv-2.dll`) ne sont pas dans le dépôt. Placés à ces endroits avant de compiler, ils sont intégrés à `target/release/mx-lab.exe` et extraits au premier lancement.
+**Windows** (outils C++ de Visual Studio requis) : FFmpeg (`ffmpeg-min/ffmpeg.exe`) et libmpv (`vendor/libmpv/libmpv-2.dll`) ne sont pas dans le dépôt : `packaging/windows-deps.ps1` les télécharge aux versions figées et vérifie leurs empreintes (7-Zip requis). Ils sont intégrés à `target/release/mx-lab.exe` et extraits au premier lancement.
 
 **macOS et Linux** : ffmpeg et libmpv viennent du système pour développer, et sont copiés dans le paquet par `packaging/macos.sh` (dylibbundler) ou `packaging/linux.sh` (linuxdeploy). La vidéo y passe par le rendu logiciel de mpv.
 
@@ -39,6 +39,9 @@ cargo build --release && bash packaging/linux.sh
 
 ## Licence
 GPL-3.0, voir `LICENSE`.
+
+## Signature
+L'exe Windows est compilé par la CI GitHub à partir du code public ; sa signature par SignPath Foundation suit la [politique de signature](CODE_SIGNING_POLICY.md).
 
 ## Crédits
 - [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) (Apache 2.0)

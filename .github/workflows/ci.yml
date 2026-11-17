@@ -1,7 +1,8 @@
-# Teste MX-LAB sous macOS et Linux, puis fabrique les paquets autonomes (.app, AppImage) et les
-# vérifie sur une machine sans ffmpeg ni mpv (artefacts de chaque run). Les releases sont pour
-# l'instant Windows seulement, publiées à la main avec l'exe compilé en local.
-# Windows se vérifie en local : son exe embarque ffmpeg et libmpv, qui ne sont pas dans le dépôt.
+# Teste MX-LAB et fabrique ses exécutables autonomes :
+# - Windows : l'exe, avec ffmpeg et libmpv aux versions figées (packaging/windows-deps.ps1), signé
+#   par SignPath quand le projet y est accepté (secret SIGNPATH_API_TOKEN, variable
+#   SIGNPATH_ORGANIZATION_ID) ; un tag v* publie la release, Windows seulement pour l'instant ;
+# - macOS et Linux : .app et AppImage, vérifiés sur une machine sans ffmpeg ni mpv (artefacts).
 name: CI
 
 on:
@@ -96,3 +97,82 @@ jobs:
           name: MX-LAB-Linux
           path: target/package/MX-LAB-x86_64.AppImage
 
+  windows:
+    runs-on: windows-2025
+    env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: ffmpeg et libmpv (versions figées, empreintes vérifiées)
+        shell: pwsh
+        run: ./packaging/windows-deps.ps1
+
+      - name: Tests
+        run: cargo test --profile studio-dev
+
+      - name: Compilation
+        run: cargo build --release
+
+      - name: Contrôle de l'exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force target/package | Out-Null
+          Copy-Item target/release/mx-lab.exe target/package/MX-LAB-windows-x64.exe
+          # Une app fenêtrée : sa sortie passe par un fichier
+          $check = Start-Process target/package/MX-LAB-windows-x64.exe -ArgumentList '--self-check' -Wait -PassThru -RedirectStandardOutput self-check.txt
+          Get-Content self-check.txt -Encoding utf8
+          if ($check.ExitCode -ne 0) { throw "auto-contrôle en échec" }
+
+      - uses: actions/upload-artifact@v4
+        id: unsigned
+        with:
+          name: MX-LAB-windows
+          path: target/package/MX-LAB-windows-x64.exe
+
+      # Signature de l'exe par SignPath Foundation, une fois le projet accepté
+      - name: Signature (SignPath)
+        if: env.SIGNPATH_API_TOKEN != ''
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: mx-lab
+          signing-policy-slug: ${{ startsWith(github.ref, 'refs/tags/v') && 'release-signing' || 'test-signing' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - uses: actions/upload-artifact@v4
+        if: env.SIGNPATH_API_TOKEN != ''
+        with:
+          name: MX-LAB-windows-signed
+          path: signed
+
+  # Un tag v* publie la release : l'exe Windows, signé s'il a pu l'être
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Choix de l'exe
+        run: |
+          mkdir release
+          if [ -d artifacts/MX-LAB-windows-signed ]; then
+            find artifacts/MX-LAB-windows-signed -name '*.exe' -exec cp {} release/ \;
+          else
+            cp artifacts/MX-LAB-windows/MX-LAB-windows-x64.exe release/
+          fi
+          version="${GITHUB_REF_NAME#v}"
+          mv release/*.exe "release/MX-LAB-${version}-windows-x64.exe"
+          ls -l release
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.exe
